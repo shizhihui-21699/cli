@@ -17,6 +17,7 @@ from .context import Environment, LogLevel
 from .cookies import HTTPieCookiePolicy
 from .cli.dicts import HTTPHeadersDict
 from .config import BaseConfigDict, DEFAULT_CONFIG_DIR
+from .permissions import is_path_private, tighten_file
 from .utils import url_as_host
 from .plugins.registry import plugin_manager
 
@@ -115,7 +116,10 @@ def get_httpie_session(
         env=env,
         session_id=session_id,
         bound_host=strip_port(bound_hostname),
-        suppress_legacy_warnings=suppress_legacy_warnings
+        suppress_legacy_warnings=suppress_legacy_warnings,
+        # Only managed, named sessions live inside the config
+        # directory and get their directory tree locked down.
+        private_root=None if is_anonymous_session(session_name) else config_dir,
     )
     session.load()
     return session
@@ -132,6 +136,7 @@ class Session(BaseConfigDict):
         bound_host: str,
         session_id: str,
         suppress_legacy_warnings: bool = False,
+        private_root: Optional[Path] = None,
     ):
         super().__init__(path=Path(path))
 
@@ -154,6 +159,32 @@ class Session(BaseConfigDict):
         self.session_id = session_id
         self.bound_host = bound_host
         self.suppress_legacy_warnings = suppress_legacy_warnings
+
+        # Anonymous sessions live at a user-provided path outside of
+        # the HTTPie config directory: we never change their
+        # permissions behind the user's back, but brand-new files
+        # are still written privately.
+        self.preserve_existing_mode = (
+            session_id is not None and is_anonymous_session(session_id)
+        )
+        self.private_root = private_root
+
+    def load(self):
+        super().load()
+        self.tighten_permissions_if_needed()
+
+    def tighten_permissions_if_needed(self) -> None:
+        """
+        Older HTTPie versions wrote named session files (which may
+        contain plain-text credentials) with world-readable
+        permissions. Tighten them on load once we know the file is a
+        managed, named session. Anonymous sessions pointed at by an
+        explicit path are left untouched.
+        """
+        if self.session_id is None or self.is_anonymous or self.is_new():
+            return
+        if not is_path_private(self.path):
+            tighten_file(self.path)
 
     def _add_cookies(self, cookies: List[Dict[str, Any]]) -> None:
         for cookie in cookies:

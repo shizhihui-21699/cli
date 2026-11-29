@@ -2110,6 +2110,7 @@ $ http --session=./session.json pie.dev/headers
 All session data, including credentials, prompted passwords, cookie data, and custom headers are stored in plain text.
 That means session files can also be created and edited manually in a text editor—they are regular JSON.
 It also means that they can be read by anyone who has access to the session file.
+HTTPie therefore stores its own [named sessions](#named-sessions) with owner-only permissions (see [session file permissions](#session-file-permissions)), but files you manage yourself or share with other users are not modified.
 
 ### Named sessions
 
@@ -2314,6 +2315,34 @@ These flags are available for both `sessions upgrade` and `sessions upgrade-all`
 | Option           | Description                                                                                                                                                                   |
 |------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `--bind-cookies` | Bind all previously [unbound cookies](#host-based-cookie-policy) to the session’s host ([context](https://github.com/httpie/cli/security/advisories/GHSA-9w4w-cpc8-h2fq)). |
+
+### Session file permissions
+
+Because session files store credentials in plain text, HTTPie writes them so that only the owning user can read or modify them:
+
+- Newly created [named sessions](#named-sessions) and their directories are created with `0600` (files) and `0700` (directories) permissions on Unix-like systems.
+- Files are written atomically through a private temporary file, so a session file is never group- or world-readable — not even for a moment while it is being saved.
+- Named session files created by older HTTPie versions (which were world-readable by default) are tightened to `0600` automatically the next time HTTPie loads them.
+- [Anonymous sessions](#anonymous-sessions) pointed at by an explicit path are managed by you, so HTTPie never changes their permissions. Newly created anonymous session files are still private by default.
+
+You can audit all the files inside your [config directory](#config-file-directory) for overly broad permissions:
+
+```bash
+$ httpie cli sessions check-permissions
+-rw-r--r-- /home/you/.config/httpie/sessions/pie.dev/api_auth.json
+
+Found 1 path(s) accessible by other users. Run `httpie cli sessions check-permissions --fix` to tighten them all to owner-only access (600 for files, 700 for directories).
+```
+
+The command exits with a non-zero status when it finds anything, so it can also be used in scripts. To tighten every reported file and directory in one go:
+
+```bash
+$ httpie cli sessions check-permissions --fix
+
+Tightened the permissions of 1 path(s); they are now private to your user account.
+```
+
+On Windows, access control is handled through the filesystem ACLs instead of Unix permission bits, so the check is skipped there.
 
 
 ## Config

@@ -1,10 +1,19 @@
 import argparse
+import stat
 
+from httpie.compat import is_windows
 from httpie.sessions import SESSIONS_DIR_NAME, get_httpie_session
 from httpie.status import ExitStatus
 from httpie.context import Environment
 from httpie.legacy import v3_1_0_session_cookie_format, v3_2_0_session_header_format
 from httpie.manager.cli import missing_subcommand, parser
+from httpie.permissions import (
+    PRIVATE_DIR_MODE,
+    PRIVATE_FILE_MODE,
+    find_open_paths,
+    tighten_directory,
+    tighten_file,
+)
 from httpie.utils import is_version_greater
 
 
@@ -23,6 +32,8 @@ def cli_sessions(env: Environment, args: argparse.Namespace) -> ExitStatus:
         return cli_upgrade_session(env, args)
     elif action == 'upgrade-all':
         return cli_upgrade_all_sessions(env, args)
+    elif action == 'check-permissions':
+        return cli_check_permissions(env, args)
     else:
         raise ValueError(f'Unexpected action: {action}')
 
@@ -84,3 +95,60 @@ def cli_upgrade_all_sessions(env: Environment, args: argparse.Namespace) -> Exit
                 session_name=session_name
             )
     return status
+
+
+def cli_check_permissions(env: Environment, args: argparse.Namespace) -> ExitStatus:
+    """
+    Report (and optionally fix) files/directories inside the config
+    directory that are accessible by users other than the owner.
+    """
+    if is_windows:
+        # Unix permission bits don't apply on Windows, where access
+        # control is handled through ACLs. There is nothing to check
+        # or fix here.
+        env.stdout.write(
+            'Permission checks are only supported on Unix-like systems; '
+            'on Windows, access to the config directory is controlled by '
+            'the filesystem ACLs.\n'
+        )
+        return ExitStatus.SUCCESS
+
+    open_paths = sorted(
+        find_open_paths(env.config_dir),
+        key=lambda path: str(path),
+    )
+
+    if not open_paths:
+        env.stdout.write(
+            f'All files inside {env.config_dir} are private to your '
+            f'user account.\n'
+        )
+        return ExitStatus.SUCCESS
+
+    for path in open_paths:
+        env.stdout.write(
+            f'{stat.filemode(path.stat().st_mode)} {path}\n'
+        )
+
+    if not args.fix:
+        env.stdout.write(
+            f'\nFound {len(open_paths)} path(s) accessible by other users. '
+            f'Run `httpie cli sessions check-permissions --fix` to tighten '
+            f'them all to owner-only access '
+            f'({PRIVATE_FILE_MODE:03o} for files, {PRIVATE_DIR_MODE:03o} '
+            f'for directories).\n'
+        )
+        # A non-zero status makes the check usable in scripts/CI.
+        return ExitStatus.ERROR
+
+    for path in open_paths:
+        if path.is_dir():
+            tighten_directory(path)
+        else:
+            tighten_file(path)
+
+    env.stdout.write(
+        f'\nTightened the permissions of {len(open_paths)} path(s); they are '
+        f'now private to your user account.\n'
+    )
+    return ExitStatus.SUCCESS

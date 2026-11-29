@@ -6,6 +6,12 @@ from typing import Any, Dict, Union
 from . import __version__
 from .compat import is_windows
 from .encoding import UTF8
+from .permissions import (
+    PRIVATE_FILE_MODE,
+    ensure_private_directory,
+    ensure_private_path_chain,
+    write_private_file,
+)
 
 
 ENV_XDG_CONFIG_HOME = 'XDG_CONFIG_HOME'
@@ -82,15 +88,41 @@ class BaseConfigDict(dict):
     helpurl = None
     about = None
 
+    # Permission bits used for newly written files. Config and
+    # session files may contain credentials, so they are private
+    # to the owning user by default.
+    file_mode = PRIVATE_FILE_MODE
+
+    # When True, an already existing file keeps its current
+    # permission mode on save instead of being reset to file_mode.
+    preserve_existing_mode = False
+
+    # When set, every existing directory from this root down to the
+    # file's parent is tightened to 0700 on save. Named sessions use
+    # the config directory here so that a pre-existing wide-open
+    # ``sessions/`` tree gets closed as well.
+    private_root: Path = None
+
     def __init__(self, path: Path):
         super().__init__()
         self.path = path
 
     def ensure_directory(self):
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.private_root is None:
+            ensure_private_directory(self.path.parent)
+        else:
+            # Also tighten pre-existing directories between the
+            # config root and the file's parent (e.g. a wide-open
+            # sessions/ tree left by an older HTTPie version).
+            ensure_private_path_chain(self.private_root, self.path.parent)
 
     def is_new(self) -> bool:
         return not self.path.exists()
+
+    def _target_file_mode(self) -> int:
+        if self.preserve_existing_mode and self.path.exists():
+            return self.path.stat().st_mode & 0o777
+        return self.file_mode
 
     def pre_process_data(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Hook for processing the incoming config data."""
@@ -125,7 +157,12 @@ class BaseConfigDict(dict):
             sort_keys=True,
             ensure_ascii=True,
         )
-        self.path.write_text(json_string + '\n', encoding=UTF8)
+        write_private_file(
+            self.path,
+            json_string + '\n',
+            encoding=UTF8,
+            mode=self._target_file_mode(),
+        )
 
     @property
     def version(self):

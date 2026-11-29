@@ -51,6 +51,22 @@ COMMANDS = {
                 'documentation.',
                 *CLI_SESSION_UPGRADE_FLAGS
             ],
+            'check-permissions': [
+                'Check the permissions of the files inside the HTTPie '
+                'config directory. Session files may contain credentials '
+                'in plain text, so they should be readable only by their '
+                'owner. The check reports every file or directory that is '
+                'accessible by other users, and can tighten them all in one '
+                'go with --fix.',
+                {
+                    'flags': ['--fix'],
+                    'action': 'store_true',
+                    'default': False,
+                    'help': 'Tighten the permissions of every file or '
+                            'directory reported by the check to owner-only '
+                            '(0600 for files, 0700 for directories).'
+                }
+            ],
         }
     }
 }

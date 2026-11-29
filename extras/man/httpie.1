@@ -50,6 +50,13 @@ Upgrade all named sessions with the latest layout. A list of changes between dif
 Bind domainless cookies to the host that session belongs.
 
 .PP
+.SH httpie cli sessions check-permissions
+Check the permissions of the files inside the HTTPie config directory. Session files may contain credentials in plain text, so they should be readable only by their owner. The check reports every file or directory that is accessible by other users, and can tighten them all in one go with --fix.
+.IP "\fB\,--fix\/\fR"
+
+Tighten the permissions of every file or directory reported by the check to owner-only (0600 for files, 0700 for directories).
+
+.PP
 .SH httpie cli plugins install
 Install the given targets from PyPI or from a local paths.
 .IP "\fB\,TARGET\/\fR"

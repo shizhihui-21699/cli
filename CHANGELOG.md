@@ -3,6 +3,11 @@
 This document records all notable changes to [HTTPie](https://httpie.io).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- **SECURITY** Named session files (which may contain plain-text credentials) and their directories are now created with owner-only permissions (`0600`/`0700`), files are written atomically without ever being group/world-readable, and session files left world-readable by older versions are tightened on load. Anonymous sessions referenced by an explicit path are left untouched.
+- Added `httpie cli sessions check-permissions` to list files and directories inside the config directory that are accessible by other users, with `--fix` to tighten them all in one go.
+
 ## [3.2.4](https://github.com/httpie/cli/compare/3.2.3...3.2.4) (2024-11-01)
 
 - Fix default certs loading and unpin `requests`. ([#1596](https://github.com/httpie/cli/issues/1596))
